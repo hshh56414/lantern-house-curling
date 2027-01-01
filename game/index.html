@@ -33,6 +33,22 @@
   #overlay .keys b { color: #ffd34d; }
   #btn-start { font-size: 20px; padding: 12px 38px; background: #e5484d; border-color: #ffd34d; }
   #btn-start:hover { background: #f0565b; }
+  /* Portrait phones: the 16:9 stage is short, so the start overlay
+     gets the full viewport instead of overflowing onto the toolbar. */
+  @media (max-width: 640px) and (orientation: portrait) {
+    body { justify-content: flex-start; padding-top: 12px; }
+    #overlay {
+      position: fixed; inset: 0; border-radius: 0; z-index: 10;
+      padding: 28px 20px; gap: 12px; overflow-y: auto;
+      background: radial-gradient(ellipse at center, #1a2347, #10162f 78%);
+    }
+    #overlay h1 { font-size: 40px; }
+    #overlay p { font-size: 14px; }
+    #overlay .keys { font-size: 13px; }
+    #toolbar { font-size: 12px; gap: 6px; }
+    button { padding: 5px 10px; font-size: 12px; }
+    #btn-start { font-size: 18px; padding: 12px 34px; }
+  }
 </style>
 </head>
 <body>
