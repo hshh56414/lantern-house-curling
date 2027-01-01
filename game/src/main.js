@@ -40,6 +40,7 @@ const game = {
   aiTimer: 0,
   messageTimer: 0,
   particles: [],
+  touchAimed: false, // touch flow: first drag aims, second press charges
 };
 
 function other(team) { return team === 'ember' ? 'jade' : 'ember'; }
@@ -80,6 +81,7 @@ function beginTurn() {
     game.state = 'aim';
     game.power = 0.42;
     game.spin = 1;
+    game.touchAimed = false;
     updatePreview();
   } else {
     game.state = 'aiWait';
@@ -99,7 +101,10 @@ function updateShotStone() {
 function refreshHelp() {
   const spinText = game.spin > 0 ? 'CURL ⟳ clockwise (Q/E)' : game.spin < 0 ? 'CURL ⟲ counter-clockwise (Q/E)' : 'NO CURL (Q/E)';
   game.spinLabel = game.state === 'aim' || game.state === 'charging' ? spinText : '';
-  if (game.state === 'aim') game.helpText = 'Mouse: aim · Hold SPACE / mouse: charge weight · Release: deliver';
+  document.querySelectorAll('[data-spin]').forEach((b) => b.classList.toggle('active', Number(b.dataset.spin) === game.spin));
+  if (game.state === 'aim') game.helpText = game.touchAimed
+    ? 'Aim locked — hold to charge weight, release to deliver · Re-aim button to adjust'
+    : 'Mouse / drag: aim · Q/E or Curl buttons: set curl · Hold: charge weight · Release: deliver';
   else if (game.state === 'charging') game.helpText = 'Release to deliver — the white mark is draw weight';
   else if (game.state === 'sliding') game.helpText = game.turn === 'ember' ? 'Hold SPACE / mouse to SWEEP — straighter and farther!' : 'JADE stone sliding…';
   else if (game.state === 'aiWait') game.helpText = 'JADE skip is reading the house…';
@@ -207,22 +212,46 @@ function pressEnd() {
   }
   game.sweeping = false;
 }
-canvas.addEventListener('mousemove', (evt) => {
-  if (game.state !== 'aim' && game.state !== 'charging') return;
+function setAim(evt) {
   const p = canvasPos(evt);
   game.aimX = Math.max(SHEET.hackX + 60, Math.min(SHEET.right, p.x));
   game.aimY = Math.max(SHEET.top + 16, Math.min(SHEET.bottom - 16, p.y));
   updatePreview();
+}
+canvas.addEventListener('mousemove', (evt) => {
+  if (game.state !== 'aim' && game.state !== 'charging') return;
+  setAim(evt);
 });
 canvas.addEventListener('mousedown', pressStart);
 window.addEventListener('mouseup', pressEnd);
-canvas.addEventListener('touchstart', pressStart, { passive: false });
+// Touch is two-step: the first drag only aims (release locks the aim, it
+// does NOT deliver); the next press-and-hold charges, release delivers.
+// Before this, touchstart charged immediately with a stale aim and
+// touchmove could not adjust it, so phones could not aim at all.
+let touchAiming = false;
+canvas.addEventListener('touchstart', (evt) => {
+  if (game.state === 'aim' && !game.touchAimed) {
+    touchAiming = true;
+    setAim(evt);
+    evt.preventDefault();
+    return;
+  }
+  pressStart(evt);
+}, { passive: false });
 canvas.addEventListener('touchmove', (evt) => {
-  const p = canvasPos(evt);
-  if (game.state === 'aim') { game.aimX = p.x; game.aimY = p.y; updatePreview(); }
+  if (touchAiming && game.state === 'aim') setAim(evt);
   evt.preventDefault();
 }, { passive: false });
-canvas.addEventListener('touchend', pressEnd);
+canvas.addEventListener('touchend', (evt) => {
+  if (touchAiming) {
+    touchAiming = false;
+    game.touchAimed = true;
+    refreshHelp();
+    evt.preventDefault();
+    return;
+  }
+  pressEnd();
+});
 
 window.addEventListener('keydown', (evt) => {
   if (evt.repeat) return;
@@ -248,6 +277,16 @@ function toggleMute() {
 }
 document.getElementById('btn-start').addEventListener('click', () => { unlockAudio(); hideOverlay(); startMatch(); });
 document.getElementById('btn-restart').addEventListener('click', () => { hideOverlay(); startMatch(); });
+for (const btn of document.querySelectorAll('[data-spin]')) {
+  btn.addEventListener('click', () => {
+    game.spin = Number(btn.dataset.spin);
+    updatePreview();
+    refreshHelp();
+  });
+}
+document.getElementById('btn-reaim').addEventListener('click', () => {
+  if (game.state === 'aim') { game.touchAimed = false; refreshHelp(); }
+});
 document.getElementById('btn-mute').addEventListener('click', toggleMute);
 for (const btn of document.querySelectorAll('[data-diff]')) {
   btn.addEventListener('click', () => {
