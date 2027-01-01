@@ -5,12 +5,13 @@
 import { SHEET, makeStone, launchStone, stepPhysics, anyMoving, judgeRestingStones, scoreEnd, previewPath, distToButton, stoneSpeed } from './physics.js';
 import { planAiShot, SHOT_NAMES } from './ai.js';
 import { renderGame, TEAMS } from './render.js';
+import { LEVELS, LEARN_COUNT } from './challenges.js';
 import { unlockAudio, setSlideSound, clack, chime, releaseWhoosh, setMuted, isMuted } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(location.search);
-const STONES_PER_END = 4;
+const DEFAULT_STONES = 8; // standard curling; 4 = quick game
 
 const game = {
   state: 'title', // title | aim | charging | sliding | aiWait | endScore | matchEnd
@@ -19,7 +20,13 @@ const game = {
   endsTotal: 4,
   score: { ember: 0, jade: 0 },
   endScores: [],
-  stonesLeft: { ember: STONES_PER_END, jade: STONES_PER_END },
+  stonesPerEnd: DEFAULT_STONES,
+  stonesLeft: { ember: DEFAULT_STONES, jade: DEFAULT_STONES },
+  mode: 'match', // match | learn | challenge
+  levelIndex: 0,
+  objective: '',
+  objectiveHint: '',
+  levelDone: false,
   hammer: 'jade',
   turn: 'ember',
   aimX: SHEET.houseX, aimY: SHEET.houseY,
@@ -55,6 +62,8 @@ function updatePreview() {
 }
 
 function startMatch() {
+  game.mode = 'match';
+  game.objective = ''; game.objectiveHint = ''; game.levelDone = false;
   game.score = { ember: 0, jade: 0 };
   game.endScores = [];
   game.end = 1;
@@ -69,13 +78,20 @@ function startEnd() {
   game.countingStones = [];
   game.shotStone = null;
   game.delivered = null;
-  game.stonesLeft = { ember: STONES_PER_END, jade: STONES_PER_END };
+  game.stonesLeft = { ember: game.stonesPerEnd, jade: game.stonesPerEnd };
   game.turn = other(game.hammer);
   beginTurn();
 }
 
 function beginTurn() {
   updateShotStone();
+  if (game.mode !== 'match') { // one-stone lesson/challenge: always your throw
+    game.turn = 'ember';
+    game.state = 'aim';
+    game.power = 0.42; game.spin = 1; game.touchAimed = false;
+    updatePreview(); refreshHelp();
+    return;
+  }
   if (game.stonesLeft.ember === 0 && game.stonesLeft.jade === 0) return finishEnd();
   if (game.turn === 'ember') {
     game.state = 'aim';
@@ -102,7 +118,10 @@ function refreshHelp() {
   const spinText = game.spin > 0 ? 'CURL ⟳ clockwise (Q/E)' : game.spin < 0 ? 'CURL ⟲ counter-clockwise (Q/E)' : 'NO CURL (Q/E)';
   game.spinLabel = game.state === 'aim' || game.state === 'charging' ? spinText : '';
   document.querySelectorAll('[data-spin]').forEach((b) => b.classList.toggle('active', Number(b.dataset.spin) === game.spin));
-  if (game.state === 'aim') game.helpText = game.touchAimed
+  if (game.state === 'aim' && game.mode !== 'match') game.helpText = game.touchAimed
+    ? 'Aim locked — hold to charge, release to deliver · Re-aim to adjust'
+    : 'Aim · Q/E curl · hold to charge · release to deliver · hold while sliding to sweep';
+  else if (game.state === 'aim') game.helpText = game.touchAimed
     ? 'Aim locked — hold to charge weight, release to deliver · Re-aim button to adjust'
     : 'Mouse / drag: aim · Q/E or Curl buttons: set curl · Hold: charge weight · Release: deliver';
   else if (game.state === 'charging') game.helpText = 'Release to deliver — the white mark is draw weight';
@@ -128,13 +147,71 @@ function finishDelivery() {
   setSlideSound(0, false);
   const removed = judgeRestingStones(game.stones, game.delivered, game.touched);
   if (removed.includes(game.delivered)) say('Hogged! Stone removed', 2.2);
+  const thrown = game.delivered;
   game.delivered = null;
   game.sweeping = false;
   updateShotStone();
+  if (game.mode !== 'match') return finishLevel(thrown);
   game.turn = other(game.turn);
   // A team out of stones passes the turn back.
   if (game.stonesLeft[game.turn] === 0 && game.stonesLeft[other(game.turn)] > 0) game.turn = other(game.turn);
   beginTurn();
+}
+
+// ---- Lessons & challenges --------------------------------------------------
+function startLevel(index) {
+  game.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+  const level = LEVELS[game.levelIndex];
+  game.mode = level.kind;
+  game.levelDone = false;
+  game.stones = level.setup.map(([team, x, y], i) => {
+    const st = makeStone(team, x, y); st.angle = 0.5 + i * 0.7; return st;
+  });
+  game.trail = []; game.delivered = null; game.sweeping = false;
+  game.score = { ember: 0, jade: 0 }; game.endScores = [];
+  game.end = 1; game.endsTotal = 1; game.hammer = 'ember';
+  game.stonesLeft = { ember: 1, jade: 0 };
+  game.objective = `${level.title} — ${level.goal}`;
+  game.objectiveHint = level.hint;
+  hideOverlay();
+  say(level.title, 2.6);
+  beginTurn();
+}
+
+function finishLevel(thrown) {
+  const level = LEVELS[game.levelIndex];
+  const res = level.check(game.stones, thrown);
+  game.levelDone = true;
+  game.state = 'levelDone';
+  game.stonesLeft = { ember: 0, jade: 0 };
+  updateShotStone();
+  const starsText = res.success ? '★'.repeat(res.stars) + '☆'.repeat(3 - res.stars) : '☆☆☆';
+  say(res.success ? `${starsText} ${level.title} complete!` : 'Not quite — try again', 99);
+  chime(res.success ? [659, 880, 1175] : [392, 330]);
+  const overlay = document.getElementById('overlay');
+  document.getElementById('overlay-title').textContent =
+    res.success ? `${starsText} ${level.title}` : `${level.title} — not yet`;
+  document.getElementById('overlay-sub').textContent =
+    `${res.detail} Goal: ${level.goal} ${level.hint}`;
+  document.getElementById('btn-start').textContent = '↻ Retry';
+  document.getElementById('btn-learn').textContent =
+    game.levelIndex + 1 < LEVELS.length ? '▶ Next level' : '▶ Play the match';
+  document.getElementById('btn-challenge').textContent = '🏮 Menu';
+  overlay.classList.remove('hidden');
+  refreshHelp();
+}
+
+function showMenu() {
+  game.mode = 'match'; game.objective = ''; game.objectiveHint = ''; game.levelDone = false;
+  game.state = 'title';
+  document.getElementById('overlay-title').textContent = 'LANTERN HOUSE';
+  document.getElementById('overlay-sub').innerHTML =
+    'You are <b style="color:#ff9d97">EMBER</b>. Out-draw and out-hit the <b style="color:#7fe8d4">JADE</b> skip — standard 8 stones each per end (or quick 4). Closest stone to the button scores, and the hammer passes to whoever loses an end.';
+  document.getElementById('btn-start').innerHTML = '▶ &nbsp;Play the match';
+  document.getElementById('btn-learn').textContent = '📚 Learn';
+  document.getElementById('btn-challenge').textContent = '🎯 Challenges';
+  document.getElementById('overlay').classList.remove('hidden');
+  refreshHelp();
 }
 
 function finishEnd() {
@@ -173,6 +250,9 @@ function afterEndScore() {
     document.getElementById('overlay-title').textContent = winner === 'ember' ? '🏆 Lantern House Champion!' : 'JADE takes the lanterns';
     document.getElementById('overlay-sub').textContent =
       `Final score EMBER ${game.score.ember} — ${game.score.jade} JADE over ${game.end} ends. Play again?`;
+    document.getElementById('btn-start').innerHTML = '▶ &nbsp;Play again';
+    document.getElementById('btn-learn').textContent = '📚 Learn';
+    document.getElementById('btn-challenge').textContent = '🎯 Challenges';
     refreshHelp();
     return;
   }
@@ -261,7 +341,7 @@ window.addEventListener('keydown', (evt) => {
   else if (k === 'e' || k === 'd') { game.spin = Math.min(1, game.spin + 1); updatePreview(); refreshHelp(); }
   else if (k === 's' && game.state === 'sliding' && game.turn === 'ember') game.sweeping = true;
   else if (k === 'm') toggleMute();
-  else if (k === 'r' && game.state !== 'title') { hideOverlay(); startMatch(); }
+  else if (k === 'r' && game.state !== 'title') { if (game.mode !== 'match') startLevel(game.levelIndex); else { hideOverlay(); startMatch(); } }
 });
 window.addEventListener('keyup', (evt) => {
   const k = evt.key.toLowerCase();
@@ -275,8 +355,29 @@ function toggleMute() {
   setMuted(!isMuted());
   document.getElementById('btn-mute').textContent = isMuted() ? '🔇 Sound off' : '🔊 Sound on';
 }
-document.getElementById('btn-start').addEventListener('click', () => { unlockAudio(); hideOverlay(); startMatch(); });
-document.getElementById('btn-restart').addEventListener('click', () => { hideOverlay(); startMatch(); });
+document.getElementById('btn-start').addEventListener('click', () => {
+  unlockAudio();
+  if (game.state === 'levelDone') startLevel(game.levelIndex); // Retry
+  else { hideOverlay(); startMatch(); }
+});
+document.getElementById('btn-learn').addEventListener('click', () => {
+  unlockAudio();
+  if (game.state === 'levelDone') {
+    if (game.levelIndex + 1 < LEVELS.length) startLevel(game.levelIndex + 1);
+    else { hideOverlay(); startMatch(); }
+  } else startLevel(0);
+});
+document.getElementById('btn-challenge').addEventListener('click', () => {
+  unlockAudio();
+  if (game.state === 'levelDone') showMenu();
+  else startLevel(LEARN_COUNT);
+});
+document.getElementById('btn-learn2').addEventListener('click', () => { unlockAudio(); startLevel(0); });
+document.getElementById('btn-challenge2').addEventListener('click', () => { unlockAudio(); startLevel(LEARN_COUNT); });
+document.getElementById('btn-restart').addEventListener('click', () => {
+  if (game.mode !== 'match') startLevel(game.levelIndex);
+  else { hideOverlay(); startMatch(); }
+});
 for (const btn of document.querySelectorAll('[data-spin]')) {
   btn.addEventListener('click', () => {
     game.spin = Number(btn.dataset.spin);
@@ -294,6 +395,13 @@ for (const btn of document.querySelectorAll('[data-diff]')) {
     document.querySelectorAll('[data-diff]').forEach((b) => b.classList.toggle('active', b === btn));
   });
 }
+for (const btn of document.querySelectorAll('[data-stones]')) {
+  btn.addEventListener('click', () => {
+    game.stonesPerEnd = Number(btn.dataset.stones);
+    document.querySelectorAll('[data-stones]').forEach((b) => b.classList.toggle('active', b === btn));
+    if (game.mode === 'match' && game.state !== 'title') { hideOverlay(); startMatch(); }
+  });
+}
 for (const btn of document.querySelectorAll('[data-ends]')) {
   btn.addEventListener('click', () => {
     game.endsTotal = Number(btn.dataset.ends);
@@ -304,61 +412,74 @@ for (const btn of document.querySelectorAll('[data-ends]')) {
 // ---- Screenshot staging (?shot=cover|aim|score|title) --------------------
 function stageShot(kind) {
   hideOverlay();
+  game.mode = 'match'; game.objective = ''; game.objectiveHint = '';
+  game.stonesPerEnd = 8;
   game.endsTotal = 4;
   game.end = 3;
-  game.score = { ember: 3, jade: 2 };
-  game.endScores = [{ ember: 2, jade: 0 }, { ember: 1, jade: 2 }];
+  game.score = { ember: 5, jade: 4 };
+  game.endScores = [{ ember: 3, jade: 0 }, { ember: 2, jade: 4 }];
   game.hammer = 'ember';
+  game.stones = []; game.trail = [];
   const put = (team, x, y, angle = 0.6) => {
-    const s = makeStone(team, x, y);
-    s.angle = angle;
-    game.stones.push(s);
-    return s;
+    const st = makeStone(team, x, y); st.angle = angle; game.stones.push(st); return st;
   };
+  const H = SHEET.houseX, Y = SHEET.houseY;
   if (kind === 'title') {
     document.getElementById('overlay').classList.remove('hidden');
     game.state = 'title';
-    put('ember', SHEET.houseX - 30, SHEET.houseY - 44);
-    put('jade', SHEET.houseX + 58, SHEET.houseY + 30);
-    put('ember', SHEET.hogFarX + 66, SHEET.houseY - 58);
-    game.stonesLeft = { ember: 2, jade: 2 };
+    put('ember', H - 30, Y - 44); put('jade', H + 58, Y + 30);
+    put('ember', SHEET.hogFarX + 66, Y - 58); put('jade', H - 84, Y + 66);
+    game.stonesLeft = { ember: 8, jade: 8 };
     return;
   }
-  put('jade', SHEET.houseX + 44, SHEET.houseY - 58, 1.2);
-  put('ember', SHEET.houseX - 66, SHEET.houseY + 52, 2.1);
-  put('jade', SHEET.hogFarX + 58, SHEET.houseY + 66, 0.3);
-  put('ember', SHEET.houseX + 96, SHEET.houseY + 84, 2.8);
-  game.stonesLeft = { ember: 2, jade: 1 };
-  if (kind === 'aim') {
-    game.state = 'aim';
-    game.turn = 'ember';
-    game.aimX = SHEET.houseX - 16; game.aimY = SHEET.houseY + 30;
+  if (kind === 'cover') {
+    // Challenge 5 endgame, full house, hammer stone sweeping in.
+    const level = LEVELS[LEVELS.length - 1];
+    game.mode = 'challenge'; game.levelIndex = LEVELS.length - 1;
+    game.objective = `${level.title} — ${level.goal}`;
+    game.objectiveHint = level.hint;
+    game.endsTotal = 1; game.end = 1; game.score = { ember: 0, jade: 0 }; game.endScores = [];
+    for (const [team, x, y] of level.setup) put(team, x, y, 0.4 + game.stones.length * 0.6);
+    put('ember', H - 118, Y - 96, 2.2); put('jade', H + 30, Y + 104, 1.4);
+    put('ember', SHEET.hogFarX + 40, Y + 96, 0.9);
+    const s = put('ember', 742, 322, 1.1);
+    s.vx = 150; s.vy = 12; s.moving = true; s.spin = 1;
+    game.delivered = s; game.sweeping = true;
+    game.state = 'sliding'; game.turn = 'ember';
+    game.stonesLeft = { ember: 0, jade: 0 };
+    for (let x = 452; x <= 734; x += 16) {
+      game.trail.push({ x, y: 306 + (x - 452) * 0.052 + Math.sin(x * 0.05) * 4 });
+    }
+    say('Sweep! Hammer stone curling in…', 99);
+  } else if (kind === 'aim') {
+    // Standard 8-stone end, mid-end house, draw preview bending round a guard.
+    put('jade', H + 44, Y - 58, 1.2); put('ember', H - 66, Y + 52, 2.1);
+    put('jade', SHEET.hogFarX + 58, Y + 66, 0.3); put('ember', H + 96, Y + 84, 2.8);
+    put('ember', H - 24, Y - 96, 0.8); put('jade', H + 112, Y - 20, 1.9);
+    put('jade', H - 128, Y - 40, 2.4); put('ember', SHEET.hogFarX + 96, Y - 84, 0.5);
+    game.stonesLeft = { ember: 4, jade: 4 };
+    game.state = 'aim'; game.turn = 'ember';
+    game.aimX = H - 16; game.aimY = Y + 30;
     game.power = 0.42; game.spin = 1;
     updatePreview();
-    say('End 3 — draw around the guard', 99);
-  } else if (kind === 'score') {
-    const a = put('ember', SHEET.houseX - 18, SHEET.houseY - 12, 0.9);
-    const b = put('ember', SHEET.houseX + 38, SHEET.houseY + 26, 1.7);
-    put('jade', SHEET.houseX - 92, SHEET.houseY - 70, 0.2);
-    game.countingStones = [a, b];
+    say('End 3 · 8 stones each — draw around the guard', 99);
+  } else { // score
+    put('jade', H + 44, Y - 58, 1.2); put('jade', SHEET.hogFarX + 58, Y + 66, 0.3);
+    put('ember', H + 96, Y + 84, 2.8); put('jade', H - 92, Y - 70, 0.2);
+    put('ember', H - 110, Y + 30, 1.1); put('jade', H + 118, Y + 40, 2.0);
+    const a = put('ember', H - 18, Y - 12, 0.9);
+    const b = put('ember', H + 38, Y + 26, 1.7);
+    const c = put('ember', H - 52, Y + 44, 2.6);
+    game.countingStones = [a, b, c];
     game.shotStone = a;
     game.state = 'endScore';
     game.stonesLeft = { ember: 0, jade: 0 };
-    say('EMBER scores 2 in end 3', 99);
-  } else { // cover: stone sliding with a swept brush trail
-    const s = put('ember', 760, 318, 1.1);
-    s.vx = 150; s.vy = 14; s.moving = true; s.spin = 1;
-    game.delivered = s;
-    game.sweeping = true;
-    game.state = 'sliding';
-    game.turn = 'ember';
-    for (let x = 470; x <= 752; x += 16) {
-      game.trail.push({ x, y: 300 + (x - 470) * 0.055 + Math.sin(x * 0.05) * 4 });
-    }
-    say('Sweep! EMBER stone curling to the button', 99);
+    say('EMBER scores 3 in end 3', 99);
   }
   updateShotStone();
-  if (kind === 'score') { /* keep staged counting rings */ }
+  if (kind === 'score') {
+    game.countingStones = game.stones.filter((st) => st.team === 'ember' && distToButton(st) < 70);
+  }
   refreshHelp();
 }
 
@@ -398,7 +519,7 @@ function frame(now) {
   } else if (game.state === 'aiWait') {
     game.aiTimer -= dt;
     if (game.aiTimer <= 0) {
-      const plan = planAiShot(game.stones, 'jade', game.stonesLeft.jade, game.hammer === 'jade', game.difficulty);
+      const plan = planAiShot(game.stones, 'jade', game.stonesLeft.jade, game.hammer === 'jade', game.difficulty, game.stonesPerEnd);
       say(`JADE: ${SHOT_NAMES[plan.kind]}`, 1.8);
       deliver('jade', plan.aimX, plan.aimY, plan.power, plan.spin);
     }

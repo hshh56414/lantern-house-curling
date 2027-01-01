@@ -10,12 +10,12 @@
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; }
   #stage { position: relative; width: min(1280px, 100vw - 16px, calc((100vh - 72px) * 16 / 9)); }
   canvas { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: 0 18px 60px rgba(0,0,0,0.55); touch-action: none; cursor: crosshair; }
-  #toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; color: #dbe7ff; font-size: 14px; }
+  #toolbar { display: flex; flex-wrap: wrap; gap: 6px; max-width: 1280px; align-items: center; justify-content: center; color: #dbe7ff; font-size: 14px; }
   #toolbar .group { display: flex; gap: 4px; align-items: center; }
   #toolbar .label { opacity: 0.75; font-weight: 600; margin-right: 2px; }
   button {
     background: #22315e; color: #eaf1ff; border: 1.5px solid rgba(255,205,120,0.45);
-    border-radius: 999px; padding: 6px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+    border-radius: 999px; padding: 5px 11px; font-size: 13px; font-weight: 600; cursor: pointer;
   }
   button:hover { background: #2c3f78; }
   button.active { background: #e5484d; border-color: #ffd34d; color: #fff; }
@@ -33,6 +33,12 @@
   #overlay .keys b { color: #ffd34d; }
   #btn-start { font-size: 20px; padding: 12px 38px; background: #e5484d; border-color: #ffd34d; }
   #btn-start:hover { background: #f0565b; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .badges span { background: rgba(255,205,120,0.14); border: 1px solid rgba(255,205,120,0.55);
+    color: #ffe9b8; border-radius: 999px; padding: 5px 14px; font-size: 13.5px; font-weight: 700; letter-spacing: 0.4px; }
+  .start-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; }
+  .start-row .alt { font-size: 16px; padding: 11px 24px; background: #14532d; border-color: #3fd9c0; }
+  .start-row .alt:hover { background: #1a6b3c; }
   /* Portrait phones: the 16:9 stage is short, so the start overlay
      gets the full viewport instead of overflowing onto the toolbar. */
   @media (max-width: 640px) and (orientation: portrait) {
@@ -57,8 +63,9 @@
   <div id="overlay">
     <h2>🏮 NIGHT-MARKET CURLING 🏮</h2>
     <h1 id="overlay-title">LANTERN HOUSE</h1>
-    <p id="overlay-sub">You are <b style="color:#ff9d97">EMBER</b>. Out-draw and out-hit the <b style="color:#7fe8d4">JADE</b> skip over 4 ends, 4 stones each.
+    <p id="overlay-sub">You are <b style="color:#ff9d97">EMBER</b>. Out-draw and out-hit the <b style="color:#7fe8d4">JADE</b> skip — standard 8 stones each per end (or quick 4).
     Closest stone to the button scores — guards, draws, freezes and take-outs all count, and the hammer (last stone) passes to whoever loses an end.</p>
+    <div class="badges"><span>🥌 8 stones / end</span><span>🤖 AI skip · 3 levels</span><span>📚 3 lessons</span><span>🎯 5 endgame challenges</span><span>📱 Touch ready</span></div>
     <div class="keys">
       <span>🖱️ <b>Mouse</b> aim</span>
       <span><b>Q / E</b> set curl</span>
@@ -67,7 +74,11 @@
       <span><b>R</b> restart · <b>M</b> mute</span>
       <span>📱 <b>Touch:</b> drag to aim, release to lock, then hold to charge</span>
     </div>
-    <button id="btn-start">▶ &nbsp;Play the match</button>
+    <div class="start-row">
+      <button id="btn-start">▶ &nbsp;Play the match</button>
+      <button id="btn-learn" class="alt">📚 Learn</button>
+      <button id="btn-challenge" class="alt">🎯 Challenges</button>
+    </div>
   </div>
 </div>
 <div id="toolbar">
@@ -77,6 +88,11 @@
   <span class="group"><span class="label">Ends</span>
     <button data-ends="4" class="active">4</button><button data-ends="8">8</button>
   </span>
+  <span class="group"><span class="label">Stones</span>
+    <button data-stones="8" class="active">8 std</button><button data-stones="4">4 quick</button>
+  </span>
+  <button id="btn-learn2">📚 Learn</button>
+  <button id="btn-challenge2">🎯 Challenges</button>
   <span class="group"><span class="label">Curl</span>
     <button data-spin="-1">⟲ Left</button><button data-spin="0">Straight</button><button data-spin="1" class="active">⟳ Right</button>
   </span>

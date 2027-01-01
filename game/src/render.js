@@ -284,7 +284,9 @@ function drawScoreboard(ctx, game) {
   ctx.fillStyle = 'rgba(235,242,255,0.85)';
   ctx.font = '600 14px system-ui, sans-serif';
   const hammerTeam = TEAMS[game.hammer].name;
-  ctx.fillText(`END ${Math.min(game.end, game.endsTotal)} / ${game.endsTotal}    HAMMER: ${hammerTeam}`, 48, 70);
+  ctx.fillText(game.mode && game.mode !== 'match'
+    ? `${game.mode === 'learn' ? '📚 LESSON' : '🎯 CHALLENGE'} · ONE STONE`
+    : `END ${Math.min(game.end, game.endsTotal)} / ${game.endsTotal} · ${game.stonesPerEnd || 8} STONES · HAMMER: ${hammerTeam}`, 48, 70);
   // Per-end scores.
   const x0 = 330, colW = 34;
   ctx.font = 'bold 13px system-ui, sans-serif';
@@ -314,6 +316,32 @@ function drawScoreboard(ctx, game) {
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(235,242,255,0.8)';
   ctx.fillText(`Stones  EMBER ${game.stonesLeft.ember} · JADE ${game.stonesLeft.jade}`, 48, 92 - 4);
+
+}
+
+function wrapText(ctx, text, maxW) {
+  const words = text.split(' '); const lines = []; let line = '';
+  for (const w of words) {
+    const trial = line ? `${line} ${w}` : w;
+    if (ctx.measureText(trial).width > maxW && line) { lines.push(line); line = w; }
+    else line = trial;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawObjective(ctx, game) {
+  if (!game.objective) return;
+  panel(ctx, 612, 14, 640, 82);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffd34d';
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  const title = game.objective.split(' — ')[0];
+  ctx.fillText(`🎯 ${title}`, 632, 40);
+  ctx.fillStyle = '#f2f6ff';
+  ctx.font = '600 15px system-ui, sans-serif';
+  const goal = game.objective.split(' — ').slice(1).join(' — ');
+  wrapText(ctx, goal, 600).slice(0, 2).forEach((line, i) => ctx.fillText(line, 632, 62 + i * 19));
 }
 
 function drawPowerMeter(ctx, game) {
@@ -376,6 +404,7 @@ export function renderGame(ctx, game, t) {
   }
   drawSnow(ctx, t);
   drawScoreboard(ctx, game);
+  drawObjective(ctx, game);
   drawPowerMeter(ctx, game);
 
   // Message banner.

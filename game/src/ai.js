@@ -19,7 +19,7 @@ function weightForDistance(d) {
   return Math.min(1, Math.max(0.05, (speed - 150) / 390));
 }
 
-export function planAiShot(stones, team, stonesLeft, hasHammer, difficulty) {
+export function planAiShot(stones, team, stonesLeft, hasHammer, difficulty, stonesPerEnd = 4) {
   const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
   const live = stones.filter((s) => !s.out);
   const mine = live.filter((s) => s.team === team);
@@ -27,7 +27,7 @@ export function planAiShot(stones, team, stonesLeft, hasHammer, difficulty) {
   const inHouse = (s) => distToButton(s) <= SHEET.houseR + 10;
   const theirBest = theirs.filter(inHouse).sort((a, b) => distToButton(a) - distToButton(b))[0];
   const myBest = mine.filter(inHouse).sort((a, b) => distToButton(a) - distToButton(b))[0];
-  const early = stonesLeft >= 3;
+  const early = stonesLeft > stonesPerEnd / 2;
 
   let kind = 'draw';
   let aimX = SHEET.houseX, aimY = SHEET.houseY;
